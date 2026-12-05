@@ -1,0 +1,44 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function prof() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function isStaff() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && prof().get('active', true) != false;
+    }
+    function isAdmin() { return isStaff() && prof().role == 'admin'; }
+
+    match /users/{id} {
+      allow read: if request.auth != null && (request.auth.uid == id || isStaff());
+      allow write: if isAdmin();
+    }
+    match /people/{id} {
+      allow read, create: if isStaff();
+      allow update, delete: if isAdmin();
+    }
+    match /packages/{id} {
+      allow read: if isStaff();
+      allow create: if isStaff() && request.resource.data.status == 'in';
+      allow update: if isAdmin() || (isStaff()
+        && resource.data.status == 'in'
+        && request.resource.data.status == 'out'
+        && request.resource.data.get('noAuth', false) == false
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status','outAt','outBy','outById','outUser','sig','noAuth']));
+      allow delete: if isAdmin();
+    }
+    // Lista pública do QR Code: só nome, rastreio, volumes e data (sem CPF, telefone, assinatura ou foto)
+    match /stock/{id} {
+      allow read: if true;
+      allow write: if isStaff();
+    }
+    match /photos/{id} {
+      allow read, write: if isStaff();
+    }
+    match /settings/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+  }
+}
